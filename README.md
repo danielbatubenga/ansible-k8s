@@ -16,10 +16,10 @@ Este repositório contém uma IaC completa que automatiza o provisionamento de u
 
 ## 🚀 Primeiros Passos (Getting Started)
 
-Para orquestrar este cluster do zero ou plugar novos *nodes* futuramente, siga os passos abaixo.
+Para orquestrar este cluster do zero é necessário que sigas os passos abaixo.
 
 ### 1. Preparação do Ambiente
-Garanta que a máquina orquestradora atenda aos requisitos:
+Garanta que a máquina orquestradora tenha:
 - **Ansible** instalado (`sudo apt install ansible`).
 - Chaves SSH copiadas para os Nós de destino (ex: `ssh-copy-id user@suasmaquinas`) garantindo navegação sem necessidade de senha `sudo`.
 
@@ -40,7 +40,7 @@ Todas as configurações mutáveis ficam agrupadas no arquivo [group_vars/all.ym
 - Modifique `cilium_lb_ipam_start` e `stop` para um range livre na sua rede Wi-fi ou Switch local onde os LoadBalancers poderão existir virtualmente.
 
 ### 4. Executando o Deploy
-Tudo pronto! Com sua infra planificada e configurada localmente, dispare a execução mestre com:
+Tudo pronto! Agora só executar o ansible com comando abaixo.
 
 ```bash
 ansible-playbook -i hosts site.yml
