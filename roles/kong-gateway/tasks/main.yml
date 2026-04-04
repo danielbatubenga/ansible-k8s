@@ -1,0 +1,68 @@
+---
+# roles/kong-gateway/tasks/main.yml
+
+- name: Add Kong Helm repository
+  command: helm repo add kong https://charts.konghq.com
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  changed_when: false
+
+- name: Update Helm repositories
+  command: helm repo update
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  changed_when: false
+
+- name: Install Kong Gateway via Helm
+  command: >
+    helm upgrade --install kong kong/kong
+    --namespace kong
+    --create-namespace
+    --set proxy.type=LoadBalancer
+    --set proxy.annotations."io\.cilium/lb-ipam-ips"="{{ kong_lb_ip }}"
+    --set proxy.annotations."prometheus\.io/scrape"="true"
+    --set proxy.annotations."prometheus\.io/port"="8100"
+    --set proxy.annotations."prometheus\.io/path"="/metrics"
+    --set status.enabled=true
+    --set status.http.enabled=true
+    --set replicaCount=1
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: kong_install
+  changed_when: "'deployed' in kong_install.stdout or 'upgraded' in kong_install.stdout"
+
+- name: Create KongClusterPlugin for Prometheus
+  copy:
+    dest: /home/{{ ansible_user }}/kong-prometheus-plugin.yaml
+    owner: "{{ ansible_user }}"
+    mode: '0644'
+    content: |
+      apiVersion: configuration.konghq.com/v1
+      kind: KongClusterPlugin
+      metadata:
+        name: prometheus
+        labels:
+          global: "true"
+      plugin: prometheus
+      config:
+        per_consumer: false
+        status_code_metrics: true
+        latency_metrics: true
+        bandwidth_metrics: true
+        upstream_health_metrics: true
+
+- name: Apply Prometheus KongClusterPlugin
+  command: kubectl apply -f /home/{{ ansible_user }}/kong-prometheus-plugin.yaml
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  changed_when: true
+
+- name: Wait for Kong Ingress Controller to be ready
+  command: kubectl rollout status deployment/kong-kong -n kong --timeout=180s
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  retries: 5
+  delay: 15
+  register: kong_ready
+  until: kong_ready.rc == 0
+  changed_when: false

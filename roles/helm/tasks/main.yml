@@ -1,0 +1,42 @@
+---
+# roles/helm/tasks/main.yml
+- name: Check if Helm is already installed
+  command: helm version --short
+  register: helm_check
+  changed_when: false
+  failed_when: false
+
+- name: Show current Helm version (if installed)
+  debug:
+    msg: "Helm already installed: {{ helm_check.stdout }}"
+  when: helm_check.rc == 0
+
+- name: Download Helm installer script
+  get_url:
+    url: "{{ helm_installer_url }}"
+    dest: "/tmp/get-helm-3.sh"
+    mode: '0755'
+  when: helm_check.rc != 0
+
+- name: Install Helm {{ helm_version }}
+  command: "/tmp/get-helm-3.sh"
+  environment:
+    DESIRED_VERSION: "{{ helm_version }}"
+  args:
+    creates: /usr/local/bin/helm
+  when: helm_check.rc != 0
+
+- name: Remove Helm installer script
+  file:
+    path: "/tmp/get-helm-3.sh"
+    state: absent
+  when: helm_check.rc != 0
+
+- name: Verify Helm installation
+  command: helm version --short
+  register: helm_version_out
+  changed_when: false
+
+- name: Show installed Helm version
+  debug:
+    msg: "Helm instalado com sucesso: {{ helm_version_out.stdout }}"

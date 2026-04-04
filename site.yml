@@ -1,0 +1,28 @@
+---
+# site.yml
+
+- name: Server Prerequisites and Kubernetes Base
+  hosts: all
+  become: true
+  roles:
+    - k8s-prereqs
+
+- name: Master Node Initialization and CNI Setup
+  hosts: Master
+  become: true
+  roles:
+    - helm
+    - k8s-master
+    - k8s-cni-cilium
+
+- name: Worker Node Join
+  hosts: Worker
+  become: true
+  roles:
+    - k8s-worker
+
+- name: Kong API Gateway Installation
+  hosts: Master
+  become: true
+  roles:
+    - kong-gateway

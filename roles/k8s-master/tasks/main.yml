@@ -1,0 +1,66 @@
+---
+# roles/k8s-master/tasks/main.yml
+
+- name: Copy kubeadmin-config.yaml to remote machine
+  template:
+    src: "{{ local_kubeadmin_config }}"
+    dest: "{{ remote_kubeadmin_config }}"
+    owner: "{{ ansible_user }}"
+    mode: '0644'
+
+- name: Ensure kubelet is enabled and started
+  systemd:
+    name: kubelet
+    enabled: yes
+    state: started
+
+- name: Pre-pull Kubernetes control plane images
+  command: kubeadm config images pull --config {{ remote_kubeadmin_config }}
+  args:
+    creates: /etc/kubernetes/admin.conf
+  changed_when: false
+
+- name: Initialize Kubernetes cluster
+  command: kubeadm init --config {{ remote_kubeadmin_config }} --ignore-preflight-errors=NumCPU,Mem
+  args:
+    creates: /etc/kubernetes/admin.conf
+  register: kubeadm_init
+  changed_when: kubeadm_init.rc == 0
+
+- name: Create .kube directory
+  file:
+    path: /home/{{ ansible_user }}/.kube
+    state: directory
+    mode: '0755'
+    owner: "{{ ansible_user }}"
+
+- name: Copy Kubernetes admin.conf to user's home directory
+  copy:
+    src: /etc/kubernetes/admin.conf
+    dest: /home/{{ ansible_user }}/.kube/config
+    owner: "{{ ansible_user }}"
+    mode: '0644'
+    remote_src: true
+
+- name: Change ownership of admin.conf
+  file:
+    path: /home/{{ ansible_user }}/.kube/config
+    owner: "{{ ansible_user }}"
+    group: "{{ ansible_user }}"
+    mode: '0644'
+
+- name: Wait for Kubernetes API server to be ready
+  command: kubectl get nodes
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: api_ready
+  retries: 15
+  delay: 10
+  until: api_ready.rc == 0
+  changed_when: false
+
+- name: Get kubeadm join command
+  command: kubeadm token create --print-join-command
+  register: join_command
+  changed_when: false
+

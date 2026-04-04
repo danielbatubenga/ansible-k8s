@@ -1,0 +1,111 @@
+---
+# roles/k8s-cni-cilium/tasks/main.yml
+
+- name: Add Cilium Helm repository
+  command: helm repo add cilium https://helm.cilium.io/
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  changed_when: false
+
+- name: Update Helm repositories
+  command: helm repo update
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  changed_when: false
+
+- name: Get Kubernetes API server endpoint
+  command: kubectl get endpoints kubernetes -o jsonpath='{.subsets[0].addresses[0].ip}'
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: k8s_api_ip
+  changed_when: false
+
+- name: Install Cilium CNI with Hubble and kube-proxy replacement
+  command: >
+    helm upgrade --install cilium cilium/cilium
+    --version {{ cilium_version }}
+    --namespace kube-system
+    --set kubeProxyReplacement=true
+    --set k8sServiceHost={{ k8s_api_ip.stdout }}
+    --set k8sServicePort=6443
+    --set ipam.mode=kubernetes
+    --set hubble.enabled=true
+    --set hubble.relay.enabled=true
+    --set hubble.ui.enabled=true
+    --set hubble.metrics.enableOpenMetrics=true
+    --set hubble.metrics.enabled="{dns,drop,tcp,flow,port-distribution,icmp,httpV2:exemplars=true;labelsContext=source_ip\,source_namespace\,source_workload\,destination_ip\,destination_namespace\,destination_workload\,traffic_direction}"
+    --set operator.replicas=1
+    --set l2announcements.enabled=true
+    --set l2announcements.leaseDuration=3s
+    --set l2announcements.leaseRenewDeadline=2s
+    --set l2announcements.leaseRetryPeriod=1s
+    --set externalIPs.enabled=true
+    --set devices={{ cilium_l2_interface }}
+    --set hubble.ui.service.type=LoadBalancer
+    --set hubble.ui.service.annotations."io\.cilium/lb-ipam-ips"="{{ hubble_ui_ip }}"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: cilium_install
+  changed_when: "'deployed' in cilium_install.stdout or 'upgraded' in cilium_install.stdout"
+
+- name: Wait for Cilium pods to be ready
+  command: kubectl rollout status daemonset/cilium -n kube-system --timeout=300s
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  retries: 5
+  delay: 15
+  register: cilium_ready
+  until: cilium_ready.rc == 0
+  changed_when: false
+
+- name: Wait for Cilium operator to be ready
+  command: kubectl rollout status deployment/cilium-operator -n kube-system --timeout=300s
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  retries: 5
+  delay: 10
+  register: cilium_op_ready
+  until: cilium_op_ready.rc == 0
+  changed_when: false
+
+- name: Verify Cilium status
+  command: kubectl get pods -n kube-system -l k8s-app=cilium
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: cilium_status
+  changed_when: false
+
+- name: Show Cilium and Hubble pod status
+  debug:
+    msg: "{{ cilium_status.stdout_lines }}"
+
+- name: Create Cilium LoadBalancer IP Pool and L2 Policy definition
+  copy:
+    dest: /home/{{ ansible_user }}/cilium-l2-announcement.yaml
+    owner: "{{ ansible_user }}"
+    mode: '0644'
+    content: |
+      apiVersion: "cilium.io/v2alpha1"
+      kind: CiliumLoadBalancerIPPool
+      metadata:
+        name: "lb-pool"
+      spec:
+        blocks:
+        - start: "{{ cilium_lb_ipam_start }}"
+          stop: "{{ cilium_lb_ipam_stop }}"
+      ---
+      apiVersion: "cilium.io/v2alpha1"
+      kind: CiliumL2AnnouncementPolicy
+      metadata:
+        name: "l2-announcement"
+      spec:
+        interfaces:
+        - "{{ cilium_l2_interface }}"
+        externalIPs: true
+        loadBalancerIPs: true
+
+- name: Apply Cilium LoadBalancer IP Pool and L2 Policy
+  command: kubectl apply -f /home/{{ ansible_user }}/cilium-l2-announcement.yaml
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  changed_when: true

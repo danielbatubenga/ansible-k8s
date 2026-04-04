@@ -1,0 +1,24 @@
+---
+# roles/k8s-worker/tasks/main.yml
+
+- name: Execute join command
+  command: "{{ hostvars[groups['Master'][0]].join_command.stdout }} --cri-socket unix:///var/run/cri-dockerd.sock --ignore-preflight-errors=NumCPU,Mem"
+  args:
+    creates: /etc/kubernetes/kubelet.conf
+
+- name: Wait for worker node to appear in the cluster
+  command: kubectl get node {{ ansible_hostname }}
+  delegate_to: "{{ groups['Master'][0] }}"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf
+  register: node_ready
+  retries: 12
+  delay: 10
+  until: node_ready.rc == 0
+  changed_when: false
+
+- name: Label the node
+  command: kubectl label node {{ ansible_hostname }} node-role.kubernetes.io/worker="" --overwrite
+  delegate_to: "{{ groups['Master'][0] }}"
+  environment:
+    KUBECONFIG: /etc/kubernetes/admin.conf

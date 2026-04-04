@@ -1,0 +1,22 @@
+---
+# group_vars/all.yml
+local_kubeadmin_config: "kubeadm-conf.j2"
+remote_kubeadmin_config: "/home/{{ ansible_user }}/kubeadm-conf.yaml"
+cri_dockerd_link: "https://github.com/Mirantis/cri-dockerd/releases/download/v0.3.24/cri-dockerd_0.3.24.3-0.debian-bookworm_amd64.deb"
+
+# Helm
+helm_version: "v3.17.3"
+helm_installer_url: "https://raw.githubusercontent.com/helm/helm/main/scripts/get-helm-3"
+
+# Kubernetes Prerequisites
+kubernetes_version: "v1.35"
+cilium_version: "1.17.2"
+
+# Cilium network definitions
+cilium_l2_interface: "ens33"
+cilium_lb_ipam_start: "192.168.179.190"
+cilium_lb_ipam_stop: "192.168.179.240"
+
+# Fixed IPs allocated from the IPAM Pool
+hubble_ui_ip: "192.168.179.191"
+kong_lb_ip: "192.168.179.190"
